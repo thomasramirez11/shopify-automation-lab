@@ -52,48 +52,27 @@ class JsonFileSupplierAdapter:
         Load, validate, normalize, and return the full supplier catalog.
         """
 
-        raw_records = (
-            self._load_raw_records()
-        )
+        return self.normalize_rows(self._load_raw_records())
 
-        products: list[
-            SupplierProduct
-        ] = []
-
+    @classmethod
+    def normalize_rows(cls, raw_records: list[Any]) -> tuple[SupplierProduct, ...]:
+        """Apply the same supplier schema to file and authenticated HTTPS rows."""
+        # No file access occurs when using this pure parser.
+        if not isinstance(raw_records, list):
+            raise SupplierFeedError("Supplier feed root must be a JSON array.")
+        products: list[SupplierProduct] = []
         seen_skus: set[str] = set()
-
-        for index, raw_record in enumerate(
-            raw_records,
-            start=1,
-        ):
-            product = (
-                self._normalize_record(
-                    raw_record,
-                    row_number=index,
-                )
-            )
-
-            if (
-                product.supplier_sku
-                in seen_skus
-            ):
+        # The existing row normalizer doesn't depend on file state.
+        normalizer = cls("<in-memory supplier data>")
+        for index, row in enumerate(raw_records, start=1):
+            product = normalizer._normalize_record(row, row_number=index)
+            if product.supplier_sku in seen_skus:
                 raise SupplierFeedError(
-                    "Duplicate supplier SKU "
-                    f"'{product.supplier_sku}' "
-                    f"found at row {index}."
+                    f"Duplicate supplier SKU '{product.supplier_sku}' found at row {index}."
                 )
-
-            seen_skus.add(
-                product.supplier_sku
-            )
-
-            products.append(
-                product
-            )
-
-        return tuple(
-            products
-        )
+            seen_skus.add(product.supplier_sku)
+            products.append(product)
+        return tuple(products)
 
     def get_product_by_sku(
         self,

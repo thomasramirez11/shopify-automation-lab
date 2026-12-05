@@ -12,11 +12,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from supplier.batch.live_preflight_bridge import prepare_from_fresh_preflight
+from supplier.batch.live_preflight_bridge import PreparedBatchRequest, prepare_from_fresh_preflight
 from supplier.batch.live_readonly_inspection import InspectionStatus, inspect_fresh_candidate
 from supplier.batch.live_readonly_query_fence import (
     ReadOnlyQueryRejected, ReadOnlyShopifyQueryFence,
@@ -55,6 +55,9 @@ class PinnedReadOnlyReport:
     live_execution_allowed: bool = False
     automatic_retry_allowed: bool = False
     operator_authenticated: bool = False
+    # V2.8B/12: the exact request from the *same* authenticated inspection.
+    # Present only after BASELINES_MATCH; still NOT permission to mutate Shopify.
+    prepared_batch: PreparedBatchRequest | None = field(default=None, repr=False)
 
 
 class PinnedReadOnlySession:
@@ -150,7 +153,7 @@ def inspect_pinned_live_candidate(
 
     def result(status: PinnedReadOnlyStatus, *, fingerprint: str | None = None,
                items: tuple[tuple[str, int, int, int], ...] = (),
-               review: bool = False) -> PinnedReadOnlyReport:
+               review: bool = False, prepared_batch: PreparedBatchRequest | None = None) -> PinnedReadOnlyReport:
         return PinnedReadOnlyReport(
             status, shop_id=first.shop_id, shop_domain=first.domain,
             plan_fingerprint=getattr(plan, "fingerprint", None),
@@ -159,6 +162,7 @@ def inspect_pinned_live_candidate(
             inventory_reads=session.inventory_reads,
             shop_identity_reads=session.identity_reads,
             inspected_items=items, can_continue_to_operator_review=review,
+            prepared_batch=prepared_batch,
         )
 
     port = ShopifyInventoryReadbackAdapter(session)
@@ -206,4 +210,4 @@ def inspect_pinned_live_candidate(
     }, sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     return result(PinnedReadOnlyStatus.BASELINES_MATCH, fingerprint=fingerprint,
-                  items=items, review=True)
+                  items=items, review=True, prepared_batch=prepared)
