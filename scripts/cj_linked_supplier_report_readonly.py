@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 from dotenv import load_dotenv
 from supplier.adapters.cj_auth import CJAuthClient
 from supplier.adapters.cj_catalog import CJCatalogService
-from supplier.lifecycle.cj_linked_readonly import CJLinkedReadError, inspect_attested_cj_draft
+from supplier.lifecycle.cj_linked_readonly import CJLinkedReadError, CJLinkedTestReport, inspect_attested_cj_draft
 from supplier.mapping.cj_shopify_review import read_v1_variant_snapshot
 from supplier.mapping.cj_test_attestation import read_test_attestations
 from supplier.mapping.json_loader import JsonSupplierMappingLoader
@@ -27,6 +27,40 @@ from scripts.supplier_batch_consolidated_rehearsal import PINNED_SHOP, PINNED_DO
 REGISTRY = ROOT / 'data' / 'cj_test_mapping_attestations.db'
 _COUNTRY = re.compile(r'[A-Z]{2}\Z')
 _VID = re.compile(r'[0-9]{4,30}\Z')
+
+
+def load_linked_report(*, vid: str, origin: str, destination: str) -> CJLinkedTestReport:
+    """Shared authenticated, read-only supplier-link workflow."""
+    # Fail before loading credentials if no verified local test attestation exists.
+    stored = read_test_attestations(REGISTRY)
+    from config.settings import (
+        DATABASE_PATH, SHOPIFY_STORE_DOMAIN, SHOPIFY_CLIENT_ID,
+        SHOPIFY_CLIENT_SECRET, SHOPIFY_API_VERSION,
+    )
+    if SHOPIFY_STORE_DOMAIN != PINNED_DOMAIN:
+        raise CJLinkedReadError('Configured Shopify store is not the pinned test store')
+    snapshot = read_v1_variant_snapshot(DATABASE_PATH)
+    active = JsonSupplierMappingLoader(
+        ROOT / 'supplier' / 'samples' / 'sample_supplier_mappings.json'
+    ).load_registry().list_mappings(active_only=True)
+    # Verify recorded VID before any outbound request.
+    from supplier.lifecycle.cj_linked_readonly import _registered_test_mapping
+    _registered_test_mapping(stored, vid=vid,
+        expected_shop_id=PINNED_SHOP, expected_domain=PINNED_DOMAIN)
+    from shopify.client import ShopifyClient
+    shop = ShopifyClient(
+        store_domain=SHOPIFY_STORE_DOMAIN, client_id=SHOPIFY_CLIENT_ID,
+        client_secret=SHOPIFY_CLIENT_SECRET, api_version=SHOPIFY_API_VERSION,
+    )
+    load_dotenv(ROOT / '.env', override=False)
+    with CJAuthClient(api_key=os.environ.get('CJ_API_KEY')) as cj:
+        report = inspect_attested_cj_draft(
+            rows=stored, snapshot=snapshot, catalog=CJCatalogService(cj),
+            shopify_client=shop, logistics=cj, active_mappings=active,
+            vid=vid, origin=origin, destination=destination,
+            expected_shop_id=PINNED_SHOP, expected_domain=PINNED_DOMAIN,
+        )
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -48,35 +82,7 @@ def main(argv: list[str] | None = None) -> int:
         print('STATUS: BLOCKED — exact numeric CJ VID and valid origin/destination required')
         return 2
     try:
-        # Fail before loading credentials if no verified local test attestation exists.
-        stored = read_test_attestations(REGISTRY)
-        from config.settings import (
-            DATABASE_PATH, SHOPIFY_STORE_DOMAIN, SHOPIFY_CLIENT_ID,
-            SHOPIFY_CLIENT_SECRET, SHOPIFY_API_VERSION,
-        )
-        if SHOPIFY_STORE_DOMAIN != PINNED_DOMAIN:
-            raise CJLinkedReadError('Configured Shopify store is not the pinned test store')
-        snapshot = read_v1_variant_snapshot(DATABASE_PATH)
-        active = JsonSupplierMappingLoader(
-            ROOT / 'supplier' / 'samples' / 'sample_supplier_mappings.json'
-        ).load_registry().list_mappings(active_only=True)
-        # Verify recorded VID before any outbound request.
-        from supplier.lifecycle.cj_linked_readonly import _registered_test_mapping
-        _registered_test_mapping(stored, vid=args.vid,
-            expected_shop_id=PINNED_SHOP, expected_domain=PINNED_DOMAIN)
-        from shopify.client import ShopifyClient
-        shop = ShopifyClient(
-            store_domain=SHOPIFY_STORE_DOMAIN, client_id=SHOPIFY_CLIENT_ID,
-            client_secret=SHOPIFY_CLIENT_SECRET, api_version=SHOPIFY_API_VERSION,
-        )
-        load_dotenv(ROOT / '.env', override=False)
-        with CJAuthClient(api_key=os.environ.get('CJ_API_KEY')) as cj:
-            report = inspect_attested_cj_draft(
-                rows=stored, snapshot=snapshot, catalog=CJCatalogService(cj),
-                shopify_client=shop, logistics=cj, active_mappings=active,
-                vid=args.vid, origin=args.origin, destination=args.destination,
-                expected_shop_id=PINNED_SHOP, expected_domain=PINNED_DOMAIN,
-            )
+        report = load_linked_report(vid=args.vid, origin=args.origin, destination=args.destination)
     except CJLinkedReadError as exc:
         print('STATUS: BLOCKED')
         print('REASON:', exc)
