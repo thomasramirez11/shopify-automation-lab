@@ -12,6 +12,13 @@ from repositories.sync_run_repository import SyncRunRepository
 
 
 from services.report_profitability import build_profitability_summary
+from services.report_health import build_health_summary
+from services.report_operational import (
+    build_alert_summary,
+    build_inventory_summary,
+    build_recent_changes_summary,
+    build_sync_summary,
+)
 
 
 class ReportService:
@@ -529,242 +536,25 @@ class ReportService:
             money_quantizer=self.MONEY_QUANTIZER,
         )
 
-    def _build_inventory_summary(
-        self,
-        *,
-        variants: list,
-    ) -> dict:
-        """
-        Summarize inventory state using the
-        configured low-inventory threshold.
-        """
-
-        low_inventory_count = 0
-        out_of_stock_count = 0
-        inventory_known_count = 0
-
-        for variant in variants:
-            inventory_quantity = (
-                variant.get(
-                    "inventory_quantity"
-                )
-            )
-
-            if inventory_quantity is None:
-                continue
-
-            inventory_known_count += 1
-
-            if inventory_quantity <= 0:
-                out_of_stock_count += 1
-
-            if (
-                inventory_quantity
-                <= self.low_inventory_threshold
-            ):
-                low_inventory_count += 1
-
-        return {
-            "low_inventory_threshold":
-                self.low_inventory_threshold,
-
-            "inventory_known_variants":
-                inventory_known_count,
-
-            "low_inventory_variants":
-                low_inventory_count,
-
-            "out_of_stock_variants":
-                out_of_stock_count,
-        }
-
-    def _build_recent_changes_summary(
-        self,
-        *,
-        changes: list,
-    ) -> dict:
-        """
-        Summarize the most recent recorded variant
-        price and inventory changes.
-
-        The repository already returns newest first.
-        """
-
-        price_changes = 0
-        inventory_changes = 0
-        items = []
-
-        for change in changes:
-            field_name = change.get(
-                "field_name"
-            )
-
-            if field_name == "price":
-                price_changes += 1
-
-            if field_name == "inventory_quantity":
-                inventory_changes += 1
-
-            items.append(
-                {
-                    "id":
-                        change["id"],
-
-                    "detected_at":
-                        change["detected_at"],
-
-                    "shopify_variant_id":
-                        change[
-                            "shopify_variant_id"
-                        ],
-
-                    "product_title":
-                        change[
-                            "product_title"
-                        ],
-
-                    "variant_title":
-                        change[
-                            "variant_title"
-                        ],
-
-                    "sku":
-                        change.get("sku"),
-
-                    "field_name":
-                        field_name,
-
-                    "old_value":
-                        change.get("old_value"),
-
-                    "new_value":
-                        change.get("new_value"),
-                }
-            )
-
-        return {
-            "limit":
-                self.recent_change_limit,
-
-            "changes_returned":
-                len(items),
-
-            "price_changes":
-                price_changes,
-
-            "inventory_changes":
-                inventory_changes,
-
-            "items":
-                items,
-        }
-
-    def _build_alert_summary(
-        self,
-        *,
-        open_alerts: list,
-    ) -> dict:
-        """
-        Summarize alerts requiring attention now.
-        """
-
-        severity_counts = {
-            "info": 0,
-            "warning": 0,
-            "error": 0,
-            "critical": 0,
-        }
-
-        type_counts = {
-            "new_order": 0,
-            "missing_cost": 0,
-            "low_inventory": 0,
-            "sync_failure": 0,
-        }
-
-        for alert in open_alerts:
-            severity = alert.get(
-                "severity"
-            )
-
-            alert_type = alert.get(
-                "alert_type"
-            )
-
-            if severity in severity_counts:
-                severity_counts[
-                    severity
-                ] += 1
-
-            if alert_type in type_counts:
-                type_counts[
-                    alert_type
-                ] += 1
-
-        return {
-            "open_total":
-                len(open_alerts),
-
-            "by_severity":
-                severity_counts,
-
-            "by_type":
-                type_counts,
-        }
-
-    def _build_sync_summary(
-        self,
-        *,
-        recent_sync_runs: list,
-    ) -> dict:
-        """
-        Summarize synchronization health using
-        the most recent audit history.
-        """
-
-        if not recent_sync_runs:
-            return {
-                "latest_run_id": None,
-                "latest_status": None,
-                "latest_started_at": None,
-                "latest_completed_at": None,
-                "recent_runs_checked": 0,
-                "recent_failures": 0,
-            }
-
-        latest_run = (
-            recent_sync_runs[0]
+    def _build_inventory_summary(self, *, variants: list) -> dict:
+        """Delegate operational reporting to a focused helper."""
+        return build_inventory_summary(
+            variants=variants, low_inventory_threshold=self.low_inventory_threshold,
         )
 
-        recent_failure_count = sum(
-            1
-            for run in recent_sync_runs
-            if run["status"] == "failed"
+    def _build_recent_changes_summary(self, *, changes: list) -> dict:
+        """Delegate operational reporting to a focused helper."""
+        return build_recent_changes_summary(
+            changes=changes, recent_change_limit=self.recent_change_limit,
         )
 
-        return {
-            "latest_run_id":
-                latest_run["id"],
+    def _build_alert_summary(self, *, open_alerts: list) -> dict:
+        """Delegate operational reporting to a focused helper."""
+        return build_alert_summary(open_alerts=open_alerts)
 
-            "latest_status":
-                latest_run["status"],
-
-            "latest_started_at":
-                latest_run[
-                    "started_at"
-                ],
-
-            "latest_completed_at":
-                latest_run[
-                    "completed_at"
-                ],
-
-            "recent_runs_checked":
-                len(recent_sync_runs),
-
-            "recent_failures":
-                recent_failure_count,
-        }
+    def _build_sync_summary(self, *, recent_sync_runs: list) -> dict:
+        """Delegate operational reporting to a focused helper."""
+        return build_sync_summary(recent_sync_runs=recent_sync_runs)
 
     def _build_health_summary(
         self,
@@ -775,222 +565,14 @@ class ReportService:
         sync_summary: dict,
         open_alerts: list,
     ) -> dict:
-        """
-        Build a transparent current store-health status.
-
-        Health is rule-based rather than an opaque score.
-
-        Event alerts such as new_order and sync_failure are
-        not treated as permanent current conditions by
-        themselves. Current sync state and recent sync
-        history are evaluated separately.
-        """
-
-        critical_reasons = []
-        attention_reasons = []
-
-        latest_status = (
-            sync_summary.get(
-                "latest_status"
-            )
+        """Delegate rule-based health evaluation without changing its contract."""
+        return build_health_summary(
+            inventory_summary=inventory_summary,
+            profitability_summary=profitability_summary,
+            alert_summary=alert_summary,
+            sync_summary=sync_summary,
+            open_alerts=open_alerts,
         )
-
-        out_of_stock_count = (
-            inventory_summary.get(
-                "out_of_stock_variants",
-                0,
-            )
-        )
-
-        low_inventory_count = (
-            inventory_summary.get(
-                "low_inventory_variants",
-                0,
-            )
-        )
-
-        incomplete_orders = (
-            profitability_summary.get(
-                "orders_financially_incomplete",
-                0,
-            )
-        )
-
-        recent_failures = (
-            sync_summary.get(
-                "recent_failures",
-                0,
-            )
-        )
-
-        missing_cost_alerts = sum(
-            1
-            for alert in open_alerts
-            if alert.get("alert_type")
-            == "missing_cost"
-        )
-
-        if latest_status == "failed":
-            critical_reasons.append(
-                {
-                    "code":
-                        "latest_sync_failed",
-
-                    "message":
-                        "The latest synchronization "
-                        "run failed.",
-                }
-            )
-
-        if out_of_stock_count > 0:
-            critical_reasons.append(
-                {
-                    "code":
-                        "out_of_stock",
-
-                    "message":
-                        (
-                            f"{out_of_stock_count} "
-                            "variant(s) are out of stock."
-                        ),
-                }
-            )
-
-        if low_inventory_count > 0:
-            attention_reasons.append(
-                {
-                    "code":
-                        "low_inventory",
-
-                    "message":
-                        (
-                            f"{low_inventory_count} "
-                            "variant(s) are at or below "
-                            "the low-inventory threshold."
-                        ),
-                }
-            )
-
-        if incomplete_orders > 0:
-            attention_reasons.append(
-                {
-                    "code":
-                        "incomplete_financial_data",
-
-                    "message":
-                        (
-                            f"{incomplete_orders} "
-                            "order(s) have incomplete "
-                            "financial data."
-                        ),
-                }
-            )
-
-        if missing_cost_alerts > 0:
-            attention_reasons.append(
-                {
-                    "code":
-                        "missing_cost",
-
-                    "message":
-                        (
-                            f"{missing_cost_alerts} "
-                            "open missing-cost alert(s) "
-                            "require configuration."
-                        ),
-                }
-            )
-
-        if recent_failures > 0:
-            attention_reasons.append(
-                {
-                    "code":
-                        "recent_sync_failures",
-
-                    "message":
-                        (
-                            f"{recent_failures} failed "
-                            "synchronization run(s) were "
-                            "found in the recent history."
-                        ),
-                }
-            )
-
-        if critical_reasons:
-            status = "critical"
-            headline = (
-                "Immediate store attention is required."
-            )
-        elif attention_reasons:
-            status = "attention"
-            headline = (
-                "The store is operating, but some "
-                "items require attention."
-            )
-        else:
-            status = "healthy"
-            headline = (
-                "No current health issues were detected."
-            )
-
-        reasons = (
-            critical_reasons
-            + attention_reasons
-        )
-
-        return {
-            "status":
-                status,
-
-            "headline":
-                headline,
-
-            "reason_count":
-                len(reasons),
-
-            "critical_reason_count":
-                len(critical_reasons),
-
-            "attention_reason_count":
-                len(attention_reasons),
-
-            "reasons":
-                reasons,
-
-            "checks": {
-                "latest_sync_successful":
-                    latest_status == "success",
-
-                "no_out_of_stock_variants":
-                    out_of_stock_count == 0,
-
-                "no_low_inventory_variants":
-                    low_inventory_count == 0,
-
-                "financial_data_complete":
-                    incomplete_orders == 0,
-
-                "no_open_missing_cost_alerts":
-                    missing_cost_alerts == 0,
-
-                "no_recent_sync_failures":
-                    recent_failures == 0,
-            },
-
-            "context": {
-                "open_alerts":
-                    alert_summary.get(
-                        "open_total",
-                        0,
-                    ),
-
-                "recent_runs_checked":
-                    sync_summary.get(
-                        "recent_runs_checked",
-                        0,
-                    ),
-            },
-        }
 
     def _parse_shopify_datetime(
         self,
