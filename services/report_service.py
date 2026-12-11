@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -19,6 +20,21 @@ from services.report_operational import (
     build_recent_changes_summary,
     build_sync_summary,
 )
+
+
+@dataclass(frozen=True)
+class _SnapshotInputs:
+    """Group the repository results for one reporting invocation."""
+
+    products: list
+    variants: list
+    recent_variant_changes: list
+    orders: list
+    orders_today: list
+    profit_snapshots: list
+    today_profit_snapshots: list
+    open_alerts: list
+    recent_sync_runs: list
 
 
 class ReportService:
@@ -133,193 +149,80 @@ class ReportService:
         *,
         now_utc: datetime | None = None,
     ) -> dict:
-        """
-        Build the current V1 store-health snapshot.
+        """Build a store-health snapshot for the configured business date."""
+        current_utc = self._normalize_now_utc(now_utc)
+        current_local = current_utc.astimezone(self.report_timezone)
+        inputs = self._collect_snapshot_inputs(current_local)
 
-        now_utc is optional.
-
-        Normally the current UTC time is used.
-
-        Allowing a timestamp to be supplied also makes
-        time-based reporting logic easier to test later.
-        """
-
-        current_utc = (
-            self._normalize_now_utc(
-                now_utc
-            )
+        store_summary = self._build_store_summary(
+            products=inputs.products, variants=inputs.variants,
         )
-
-        current_local = (
-            current_utc.astimezone(
-                self.report_timezone
-            )
+        order_summary = self._build_order_summary(
+            orders=inputs.orders, orders_today=inputs.orders_today,
         )
-
-        products = (
-            self.product_repository
-            .get_all_products()
+        profitability_summary = self._build_profitability_summary(
+            orders=inputs.orders, snapshots=inputs.profit_snapshots,
         )
-
-        variants = (
-            self.product_repository
-            .get_all_variants()
+        today_summary = self._build_daily_performance_summary(
+            local_date=current_local.date(), orders=inputs.orders_today,
+            snapshots=inputs.today_profit_snapshots,
         )
-
-        recent_variant_changes = (
-            self.product_repository
-            .get_recent_variant_changes(
-                limit=self.recent_change_limit
-            )
+        inventory_summary = self._build_inventory_summary(variants=inputs.variants)
+        recent_changes_summary = self._build_recent_changes_summary(
+            changes=inputs.recent_variant_changes,
         )
-
-        orders = (
-            self.order_repository
-            .get_all_orders()
+        alert_summary = self._build_alert_summary(open_alerts=inputs.open_alerts)
+        sync_summary = self._build_sync_summary(recent_sync_runs=inputs.recent_sync_runs)
+        health_summary = self._build_health_summary(
+            inventory_summary=inventory_summary,
+            profitability_summary=profitability_summary,
+            alert_summary=alert_summary, sync_summary=sync_summary,
+            open_alerts=inputs.open_alerts,
         )
-
-        orders_today = (
-            self._filter_orders_for_local_date(
-                orders=orders,
-                local_date=current_local.date(),
-            )
-        )
-
-        profit_snapshots = (
-            self.profit_snapshot_repository
-            .get_all_snapshots()
-        )
-
-        today_order_ids = {
-            order["shopify_order_id"]
-            for order in orders_today
-        }
-
-        today_profit_snapshots = [
-            snapshot
-            for snapshot in profit_snapshots
-            if snapshot["shopify_order_id"]
-            in today_order_ids
-        ]
-
-        open_alerts = (
-            self.alert_repository
-            .get_open_alerts()
-        )
-
-        recent_sync_runs = (
-            self.sync_run_repository
-            .get_recent_runs(
-                limit=5
-            )
-        )
-
-        store_summary = (
-            self._build_store_summary(
-                products=products,
-                variants=variants,
-            )
-        )
-
-        order_summary = (
-            self._build_order_summary(
-                orders=orders,
-                orders_today=orders_today,
-            )
-        )
-
-        profitability_summary = (
-            self._build_profitability_summary(
-                orders=orders,
-                snapshots=profit_snapshots,
-            )
-        )
-
-        today_summary = (
-            self._build_daily_performance_summary(
-                local_date=current_local.date(),
-                orders=orders_today,
-                snapshots=today_profit_snapshots,
-            )
-        )
-
-        inventory_summary = (
-            self._build_inventory_summary(
-                variants=variants
-            )
-        )
-
-        recent_changes_summary = (
-            self._build_recent_changes_summary(
-                changes=recent_variant_changes
-            )
-        )
-
-        alert_summary = (
-            self._build_alert_summary(
-                open_alerts=open_alerts
-            )
-        )
-
-        sync_summary = (
-            self._build_sync_summary(
-                recent_sync_runs=recent_sync_runs
-            )
-        )
-
-        health_summary = (
-            self._build_health_summary(
-                inventory_summary=inventory_summary,
-                profitability_summary=(
-                    profitability_summary
-                ),
-                alert_summary=alert_summary,
-                sync_summary=sync_summary,
-                open_alerts=open_alerts,
-            )
-        )
-
         return {
-            "generated_at_utc":
-                current_utc.isoformat(),
-
+            "generated_at_utc": current_utc.isoformat(),
             "report_context": {
-                "timezone":
-                    self.report_timezone_name,
-
-                "local_date":
-                    current_local
-                    .date()
-                    .isoformat(),
+                "timezone": self.report_timezone_name,
+                "local_date": current_local.date().isoformat(),
             },
-
-            "health":
-                health_summary,
-
-            "store":
-                store_summary,
-
-            "orders":
-                order_summary,
-
-            "profitability":
-                profitability_summary,
-
-            "today":
-                today_summary,
-
-            "inventory":
-                inventory_summary,
-
-            "recent_changes":
-                recent_changes_summary,
-
-            "alerts":
-                alert_summary,
-
-            "sync_health":
-                sync_summary,
+            "health": health_summary,
+            "store": store_summary,
+            "orders": order_summary,
+            "profitability": profitability_summary,
+            "today": today_summary,
+            "inventory": inventory_summary,
+            "recent_changes": recent_changes_summary,
+            "alerts": alert_summary,
+            "sync_health": sync_summary,
         }
+
+    def _collect_snapshot_inputs(self, current_local: datetime) -> _SnapshotInputs:
+        """Read inputs in their established order; fail before later reads on error."""
+        products = self.product_repository.get_all_products()
+        variants = self.product_repository.get_all_variants()
+        recent_variant_changes = self.product_repository.get_recent_variant_changes(
+            limit=self.recent_change_limit,
+        )
+        orders = self.order_repository.get_all_orders()
+        orders_today = self._filter_orders_for_local_date(
+            orders=orders, local_date=current_local.date(),
+        )
+        profit_snapshots = self.profit_snapshot_repository.get_all_snapshots()
+        today_order_ids = {order["shopify_order_id"] for order in orders_today}
+        today_profit_snapshots = [
+            snapshot for snapshot in profit_snapshots
+            if snapshot["shopify_order_id"] in today_order_ids
+        ]
+        open_alerts = self.alert_repository.get_open_alerts()
+        recent_sync_runs = self.sync_run_repository.get_recent_runs(limit=5)
+        return _SnapshotInputs(
+            products=products, variants=variants,
+            recent_variant_changes=recent_variant_changes,
+            orders=orders, orders_today=orders_today,
+            profit_snapshots=profit_snapshots,
+            today_profit_snapshots=today_profit_snapshots,
+            open_alerts=open_alerts, recent_sync_runs=recent_sync_runs,
+        )
 
     def _build_store_summary(
         self,
