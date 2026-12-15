@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 import requests
+from requests.adapters import HTTPAdapter
 
 CJ_ORIGIN = "https://developers.cjdropshipping.com"
 _AUTH_PATH = "/api2.0/v1/authentication/getAccessToken"
@@ -38,7 +39,7 @@ class CJAuthError(ValueError):
 
 def _check_secret(secret: str, *, limit: int, label: str) -> str:
     if (not isinstance(secret, str) or not secret or len(secret) > limit or
-            secret != secret.strip() or any(ord(char) < 33 or ord(char) == 127 for char in secret)):
+            secret != secret.strip() or any(not 33 <= ord(char) <= 126 for char in secret)):
         raise CJAuthError(f"{label} is missing or invalid.")
     return secret
 
@@ -98,8 +99,12 @@ class CJAuthClient:
         self._key = _check_secret(api_key, limit=200, label="CJ_API_KEY")
         if not isinstance(min_request_interval, (int, float)) or not 0 <= min_request_interval <= 10:
             raise CJAuthError("Invalid CJ request pacing configuration.")
-        self._session = session or requests.Session()
         self._owns_session = session is None
+        self._session = requests.Session() if self._owns_session else session
+        # Injected sessions are trusted test/integration dependencies.
+        if self._owns_session:
+            self._session.trust_env = False
+            self._session.mount("https://", HTTPAdapter(max_retries=0))
         self._utc_now = utc_now or (lambda: datetime.now(timezone.utc))
         self._monotonic = monotonic or time.monotonic
         self._sleep = sleep or time.sleep

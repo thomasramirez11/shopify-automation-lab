@@ -21,3 +21,17 @@ logs/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+
+# Local secrets, database sidecars and private key files
+.env.*
+!.env.example
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.log
+*.pem
+*.key
+*.pfx
+*.p12
