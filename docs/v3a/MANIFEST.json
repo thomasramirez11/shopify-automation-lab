@@ -1,0 +1,45 @@
+{
+  "baseline_commit": "a94c7eb2184d82ed7b409cc1113e28cb59250d34",
+  "files": [
+    {
+      "path": "fulfillment/__init__.py",
+      "sha256": "c8c864be418da071b185ff1ffa21043acfb46a1d108b1a1e11f9f60100915cfe"
+    },
+    {
+      "path": "fulfillment/models.py",
+      "sha256": "47de7314f218d36f9561d92568ce9e050cc2a8748499dba2fda1ef896b5c05de"
+    },
+    {
+      "path": "fulfillment/routing.py",
+      "sha256": "9d87454ccce5a2a72bf9412f551945c0ccd3dff74fae935d6fb13ad57a73130f"
+    },
+    {
+      "path": "fulfillment/eligibility.py",
+      "sha256": "0f2dbcad540cfbd8c8254857f91e21ff3860549fe21621d98db68f0078eb1c3a"
+    },
+    {
+      "path": "shopify/queries/fulfillment_readonly.py",
+      "sha256": "cd2577b667c75d751bf412290fd0984b5543d5d6e8570dbf98c7f0527bb4cb33"
+    },
+    {
+      "path": "shopify/fulfillment_readonly.py",
+      "sha256": "5ef0ad5828f34a336459e74034bcfe8ccda37ecbe0a0d2588493eca0a3d3aadd"
+    },
+    {
+      "path": "scripts/fulfillment_demo.py",
+      "sha256": "2c7bd1e9a0a4f3aaccbc0cc7183fb730f86e5a41a699c4bb9ac61e2e78e94406"
+    },
+    {
+      "path": "tests/test_fulfillment_v3a.py",
+      "sha256": "2732e385e3637cdf856ee4551599061420a55ff6ac9713fc94f091fcea820195"
+    },
+    {
+      "path": "docs/v3a/README.md",
+      "sha256": "317ad3f28a87650d6d44657ae094d33f53b2fe05cd7f8be4d0d69d10f5cd62b8"
+    },
+    {
+      "path": "docs/v3a/GLOSSARY_ADDENDUM.md",
+      "sha256": "99141c75476d3dfb16b80e04f230fce0826ec8372323c33b7f53bc0bbbe1ae95"
+    }
+  ]
+}
